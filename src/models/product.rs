@@ -10,6 +10,7 @@ pub struct Product {
     pub description: Option<String>,
     pub price_minor: i64,
     pub sku: String,
+    #[default]
     pub is_active: bool,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,

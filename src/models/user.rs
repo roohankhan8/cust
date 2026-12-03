@@ -1,3 +1,4 @@
+use laravel::auth::policy;
 use laravel::auth::{Authenticatable, RememberToken};
 use laravel::hash::PasswordHash;
 use laravel::model::{Faker, IntoCreate, create, factory, model};
@@ -27,6 +28,15 @@ pub struct User {
     pub remember_token: Option<RememberToken>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+}
+
+pub struct AdminPolicy;
+
+#[policy]
+impl AdminPolicy {
+    pub fn manage_catalog(user: &User) -> bool {
+        user.role == UserRole::Administrator
+    }
 }
 
 #[factory(User)]
