@@ -19,6 +19,13 @@ pub fn routes(route: &mut Router) {
             route.get("/me", auth::me);
         });
 
+        route.middleware(Authenticate).group(|route| {
+            route.get("/cart", cart::index);
+            route.post("/cart/items", cart::store);
+            route.patch("/cart/items/{id}", cart::update);
+            route.delete("/cart/items/{id}", cart::destroy);
+        });
+
         route.prefix("/admin").middleware(Authenticate).group(|route| {
             route.get("/categories", admin::categories::index);
             route.post("/categories", admin::categories::store);
