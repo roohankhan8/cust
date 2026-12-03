@@ -4,4 +4,4 @@ mod user;
 
 pub use category::Category;
 pub use product::Product;
-pub use user::{User, UserFactory};
+pub use user::{User, UserFactory, UserRole};
