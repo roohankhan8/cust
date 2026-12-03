@@ -1,0 +1,118 @@
+use laravel::db;
+use laravel::http::Created;
+use laravel::model::{create, update};
+use laravel::prelude::*;
+
+use crate::models::{Cart, CartItem, CartStatus, Inventory, Order, OrderItem, OrderStatus, Product, User};
+
+const CURRENCY: &str = "PKR";
+
+pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -> laravel::Result<Created<Order>> {
+    let idempotency_key = request
+        .header("idempotency-key")
+        .filter(|key| !key.trim().is_empty() && key.len() <= 255)
+        .or_abort(400)?
+        .to_owned();
+
+    let order = db::transaction_with_attempts(3, async |_| {
+        User::query()
+            .filter(User::id.eq(user.id))
+            .lock_for_update()
+            .first_or_fail()
+            .await?;
+
+        if let Some(order) = Order::query()
+            .filter(Order::user_id.eq(user.id))
+            .filter(Order::idempotency_key.eq(&idempotency_key))
+            .first()
+            .await?
+        {
+            return Ok(order);
+        }
+
+        let mut cart = Cart::query()
+            .filter(Cart::user_id.eq(user.id))
+            .filter(Cart::status.eq(CartStatus::Active))
+            .order_by(Cart::id.desc())
+            .lock_for_update()
+            .first()
+            .await?
+            .or_abort(409)?;
+        let items = CartItem::query()
+            .filter(CartItem::cart_id.eq(cart.id))
+            .order_by(CartItem::product_id)
+            .get()
+            .await?;
+        if items.is_empty() {
+            return Err(laravel::abort(409));
+        }
+
+        let mut subtotal_minor = 0_i64;
+        let mut lines = Vec::with_capacity(items.len());
+        for item in items {
+            let product = Product::query()
+                .filter(Product::id.eq(item.product_id))
+                .filter(Product::is_active.eq(true))
+                .lock_for_update()
+                .first()
+                .await?
+                .or_abort(409)?;
+            let inventory = Inventory::query()
+                .filter(Inventory::product_id.eq(product.id))
+                .lock_for_update()
+                .first()
+                .await?
+                .or_abort(409)?;
+            if inventory.quantity_available < item.quantity {
+                return Err(laravel::abort(409));
+            }
+
+            let line_total_minor = product
+                .price_minor
+                .checked_mul(i64::from(item.quantity))
+                .ok_or_else(|| laravel::abort(422))?;
+            subtotal_minor = subtotal_minor
+                .checked_add(line_total_minor)
+                .ok_or_else(|| laravel::abort(422))?;
+            lines.push((item, product, inventory, line_total_minor));
+        }
+
+        let order = create!(Order {
+            user_id: user.id,
+            order_number: laravel::str::ulid().to_string(),
+            idempotency_key: &idempotency_key,
+            status: OrderStatus::Pending,
+            subtotal_minor,
+            total_minor: subtotal_minor,
+            currency: CURRENCY,
+        })
+        .await?;
+
+        for (item, product, mut inventory, line_total_minor) in lines {
+            update!(inventory {
+                quantity_available: inventory.quantity_available - item.quantity,
+            })
+            .await?;
+            create!(OrderItem {
+                order_id: order.id,
+                product_id: product.id,
+                product_name: &product.name,
+                sku: &product.sku,
+                quantity: item.quantity,
+                unit_price_minor: product.price_minor,
+                line_total_minor,
+            })
+            .await?;
+        }
+
+        update!(cart {
+            status: CartStatus::Converted
+        })
+        .await?;
+
+        Ok(order)
+    })
+    .await?;
+
+    Ok(Created(order))
+}

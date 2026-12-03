@@ -116,18 +116,23 @@ pub async fn update(
     Params(id): Params<i64>,
     Valid(form): Valid<UpdateCartItem>,
 ) -> laravel::Result<Json<CartItem>> {
-    let cart = active_cart(&user).await?;
-    let mut item = CartItem::query()
-        .filter(CartItem::id.eq(id))
-        .filter(CartItem::cart_id.eq(cart.id))
-        .first()
-        .await?
-        .or_abort(404)?;
-    let product = active_product(item.product_id).await?;
+    let item = db::transaction(async |_| {
+        let cart = lock_active_cart(&user).await?;
+        let mut item = CartItem::query()
+            .filter(CartItem::id.eq(id))
+            .filter(CartItem::cart_id.eq(cart.id))
+            .first()
+            .await?
+            .or_abort(404)?;
+        let product = active_product(item.product_id).await?;
 
-    update!(item {
-        quantity: form.quantity,
-        unit_price_minor: product.price_minor,
+        update!(item {
+            quantity: form.quantity,
+            unit_price_minor: product.price_minor,
+        })
+        .await?;
+
+        Ok(item)
     })
     .await?;
 
@@ -135,24 +140,36 @@ pub async fn update(
 }
 
 pub async fn destroy(Authenticated(user): Authenticated<User>, Params(id): Params<i64>) -> laravel::Result<NoContent> {
-    let cart = active_cart(&user).await?;
-    let item = CartItem::query()
-        .filter(CartItem::id.eq(id))
-        .filter(CartItem::cart_id.eq(cart.id))
-        .first()
-        .await?
-        .or_abort(404)?;
+    db::transaction(async |_| {
+        let cart = lock_active_cart(&user).await?;
+        let item = CartItem::query()
+            .filter(CartItem::id.eq(id))
+            .filter(CartItem::cart_id.eq(cart.id))
+            .first()
+            .await?
+            .or_abort(404)?;
 
-    item.delete().await?;
+        item.delete().await?;
+
+        Ok(())
+    })
+    .await?;
 
     Ok(NoContent)
 }
 
-async fn active_cart(user: &User) -> laravel::Result<Cart> {
+async fn lock_active_cart(user: &User) -> laravel::Result<Cart> {
+    User::query()
+        .filter(User::id.eq(user.id))
+        .lock_for_update()
+        .first_or_fail()
+        .await?;
+
     Cart::query()
         .filter(Cart::user_id.eq(user.id))
         .filter(Cart::status.eq(CartStatus::Active))
         .order_by(Cart::id.desc())
+        .lock_for_update()
         .first()
         .await?
         .or_abort(404)

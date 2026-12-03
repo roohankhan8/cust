@@ -2,7 +2,7 @@ use laravel::auth::Authenticate;
 use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
-use crate::http::handlers::{admin, auth, cart, welcome};
+use crate::http::handlers::{admin, auth, cart, orders, welcome};
 
 pub fn routes(route: &mut Router) {
     route.get("/", welcome::show);
@@ -24,6 +24,7 @@ pub fn routes(route: &mut Router) {
             route.post("/cart/items", cart::store);
             route.patch("/cart/items/{id}", cart::update);
             route.delete("/cart/items/{id}", cart::destroy);
+            route.post("/checkout", orders::store);
         });
 
         route.prefix("/admin").middleware(Authenticate).group(|route| {
@@ -35,6 +36,7 @@ pub fn routes(route: &mut Router) {
             route.get("/products/{product}", admin::products::show);
             route.patch("/products/{product}", admin::products::update);
             route.delete("/products/{product}", admin::products::destroy);
+            route.patch("/inventory/{product_id}", admin::inventory::update);
         });
     });
 
