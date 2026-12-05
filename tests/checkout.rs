@@ -1,10 +1,13 @@
 use laravel::model::{create, update};
+use laravel::queue;
 use laravel::testing::prelude::*;
 
+use app::jobs::{GenerateInvoice, SendOrderConfirmation};
 use app::models::{Cart, CartItem, Category, Inventory, Order, OrderItem, Product, User, UserRole};
 
 #[laravel::test]
 async fn checkout_uses_current_prices_and_replays_the_same_order(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
     let customer = create!(User {
         name: "Customer",
         email: "checkout@example.com",
@@ -96,6 +99,18 @@ async fn checkout_uses_current_prices_and_replays_the_same_order(app: Applicatio
         app::models::CartStatus::Converted
     );
     assert!(CartItem::all().await?.len() == 1);
+
+    queue.assert_pushed_times::<SendOrderConfirmation>(1);
+    app.post(&format!("/api/admin/orders/{}/confirmation", order.id))
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .assert_json_path("status", "confirmed");
+    app.post(&format!("/api/admin/orders/{}/confirmation", order.id))
+        .acting_as(&admin)
+        .await
+        .assert_ok();
+    queue.assert_pushed_times::<GenerateInvoice>(1);
     Ok(())
 }
 

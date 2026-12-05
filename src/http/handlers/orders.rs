@@ -3,6 +3,7 @@ use laravel::http::Created;
 use laravel::model::{create, update};
 use laravel::prelude::*;
 
+use crate::jobs::SendOrderConfirmation;
 use crate::models::{Cart, CartItem, CartStatus, Inventory, Order, OrderItem, OrderStatus, Product, User};
 
 const CURRENCY: &str = "PKR";
@@ -14,7 +15,7 @@ pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -
         .or_abort(400)?
         .to_owned();
 
-    let order = db::transaction_with_attempts(3, async |_| {
+    let (order, created) = db::transaction_with_attempts(3, async |_| {
         User::query()
             .filter(User::id.eq(user.id))
             .lock_for_update()
@@ -27,7 +28,7 @@ pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -
             .first()
             .await?
         {
-            return Ok(order);
+            return Ok((order, false));
         }
 
         let mut cart = Cart::query()
@@ -110,9 +111,45 @@ pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -
         })
         .await?;
 
-        Ok(order)
+        Ok((order, true))
     })
     .await?;
 
+    if created {
+        SendOrderConfirmation { order_id: order.id }.dispatch().await?;
+    }
+
     Ok(Created(order))
+}
+
+pub async fn confirm(
+    Authenticated(user): Authenticated<User>,
+    Params(order_id): Params<i64>,
+) -> laravel::Result<Json<Order>> {
+    user.authorize(crate::models::AdminPolicy::manage_catalog, ()).await?;
+
+    let (order, confirmed) = db::transaction(async |_| {
+        let mut order = Order::query()
+            .filter(Order::id.eq(order_id))
+            .lock_for_update()
+            .first_or_fail()
+            .await?;
+
+        if order.status == OrderStatus::Pending {
+            update!(order {
+                status: OrderStatus::Confirmed
+            })
+            .await?;
+            Ok((order, true))
+        } else {
+            Ok((order, false))
+        }
+    })
+    .await?;
+
+    if confirmed {
+        crate::jobs::GenerateInvoice { order_id }.dispatch().await?;
+    }
+
+    Ok(Json(order))
 }

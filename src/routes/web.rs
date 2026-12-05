@@ -28,6 +28,7 @@ pub fn routes(route: &mut Router) {
         });
 
         route.prefix("/admin").middleware(Authenticate).group(|route| {
+            route.post("/orders/{order_id}/confirmation", orders::confirm);
             route.get("/categories", admin::categories::index);
             route.post("/categories", admin::categories::store);
             route.patch("/categories/{category}", admin::categories::update);
