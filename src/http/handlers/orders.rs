@@ -5,6 +5,7 @@ use laravel::prelude::*;
 
 use crate::jobs::SendOrderConfirmation;
 use crate::models::{Cart, CartItem, CartStatus, Inventory, Order, OrderItem, OrderStatus, Product, User};
+use crate::workflows::{FulfilOrder, delivered, shipped};
 
 const CURRENCY: &str = "PKR";
 
@@ -149,6 +150,14 @@ pub async fn confirm(
 
     if confirmed {
         crate::jobs::GenerateInvoice { order_id }.dispatch().await?;
+    }
+    if order.status == OrderStatus::Confirmed {
+        FulfilOrder { order_id }
+            .start()
+            .claim(shipped(order_id))
+            .claim(delivered(order_id))
+            .unique(format!("orders.{order_id}.fulfilment"))
+            .await?;
     }
 
     Ok(Json(order))

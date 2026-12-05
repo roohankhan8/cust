@@ -2,6 +2,8 @@ pub mod admin;
 pub mod auth;
 pub mod cart;
 pub mod categories;
+pub mod order_deliveries;
+pub mod order_shipments;
 pub mod orders;
 pub mod products;
 pub mod welcome;

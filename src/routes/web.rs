@@ -2,7 +2,7 @@ use laravel::auth::Authenticate;
 use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
-use crate::http::handlers::{admin, auth, cart, orders, welcome};
+use crate::http::handlers::{admin, auth, cart, order_deliveries, order_shipments, orders, welcome};
 
 pub fn routes(route: &mut Router) {
     route.get("/", welcome::show);
@@ -29,6 +29,8 @@ pub fn routes(route: &mut Router) {
 
         route.prefix("/admin").middleware(Authenticate).group(|route| {
             route.post("/orders/{order_id}/confirmation", orders::confirm);
+            route.post("/orders/{order_id}/shipment", order_shipments::store);
+            route.post("/orders/{order_id}/delivery", order_deliveries::store);
             route.get("/categories", admin::categories::index);
             route.post("/categories", admin::categories::store);
             route.patch("/categories/{category}", admin::categories::update);
