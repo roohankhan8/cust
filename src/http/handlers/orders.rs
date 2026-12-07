@@ -2,6 +2,7 @@ use laravel::db;
 use laravel::http::Created;
 use laravel::model::{create, update};
 use laravel::prelude::*;
+use serde_json::{Value, json};
 
 use crate::jobs::SendOrderConfirmation;
 use crate::models::{Cart, CartItem, CartStatus, Inventory, Order, OrderItem, OrderStatus, Product, User};
@@ -121,6 +122,41 @@ pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -
     }
 
     Ok(Created(order))
+}
+
+pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<Json<Vec<Order>>> {
+    let orders = Order::query()
+        .filter(Order::user_id.eq(user.id))
+        .order_by(Order::id.desc())
+        .get()
+        .await?;
+
+    Ok(Json(orders))
+}
+
+pub async fn show(
+    Authenticated(user): Authenticated<User>,
+    Params(order_id): Params<i64>,
+) -> laravel::Result<Json<Value>> {
+    let order = Order::query()
+        .filter(Order::id.eq(order_id))
+        .filter(Order::user_id.eq(user.id))
+        .first()
+        .await?
+        .or_abort(404)?;
+    let items = OrderItem::query()
+        .filter(OrderItem::order_id.eq(order.id))
+        .order_by(OrderItem::id)
+        .get()
+        .await?;
+
+    Ok(Json(json!({ "order": order, "items": items })))
+}
+
+pub async fn admin_index(Authenticated(user): Authenticated<User>) -> laravel::Result<Json<Vec<Order>>> {
+    user.authorize(crate::models::AdminPolicy::manage_catalog, ()).await?;
+
+    Ok(Json(Order::query().order_by(Order::id.desc()).get().await?))
 }
 
 pub async fn confirm(

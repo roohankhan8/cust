@@ -6,4 +6,5 @@ pub mod order_deliveries;
 pub mod order_shipments;
 pub mod orders;
 pub mod products;
+pub mod storefront;
 pub mod welcome;

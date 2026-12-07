@@ -4,6 +4,12 @@ use laravel::prelude::*;
 
 use crate::models::{AdminPolicy, Inventory, Product, User};
 
+pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<Json<Vec<Inventory>>> {
+    user.authorize(AdminPolicy::manage_catalog, ()).await?;
+
+    Ok(Json(Inventory::query().order_by(Inventory::product_id).get().await?))
+}
+
 #[laravel::input(fills = Inventory)]
 #[validate(authorize(AdminPolicy::manage_catalog))]
 pub struct SetInventory {
