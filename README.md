@@ -1,3 +1,26 @@
+## Storefront operations
+
+The health endpoint is `GET /up`. Use the response header `X-Request-Id` to find the matching JSON log entries under `request.id`.
+
+To collect request and job summaries, set these environment variables for both the web server and queue workers, then restart them. An existing `RUST_LOG` overrides `LOG_LEVEL`.
+
+```dotenv
+LOG_FORMAT=json
+LOG_CHANNEL=stderr
+LOG_LEVEL=info,laravel::request=debug,laravel::queue=debug
+```
+
+From the project root, pipe newline-delimited JSON from a single observation window into the report. Include each event once across server and worker logs. Keep raw logs private.
+
+```powershell
+Get-Content .\web.jsonl, .\worker.jsonl | node scripts/metrics.mjs
+node --test scripts/metrics.test.mjs
+```
+
+The report gives mean and maximum request duration in milliseconds. The server error rate is the fraction of completed requests with a 5xx response. Client errors include 499 disconnects. Missing request samples produce null timings and rates. Check invalidLines for malformed JSON or invalid request measurements.
+
+Job counts represent attempts. Retrying jobs are separate from terminal failures. Checkout and confirmation events record committed state before downstream work is dispatched. A replay counts separately from a new order. These totals reflect the supplied logs and cannot verify delivery or replace database reconciliation.
+
 <p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
 
 ## About Laravel

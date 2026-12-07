@@ -81,3 +81,40 @@ async fn customers_can_browse_products_and_only_see_their_own_orders(app: Applic
 
     Ok(())
 }
+
+#[laravel::test]
+async fn customers_cannot_manage_their_own_orders(app: Application) -> laravel::Result<()> {
+    let customer = create!(User {
+        name: "Customer",
+        email: "order-access@example.com",
+        password: "password",
+    })
+    .await?;
+    let order = create!(Order {
+        user_id: customer.id,
+        order_number: "01ACCESS",
+        idempotency_key: "access-key",
+        status: OrderStatus::Pending,
+        subtotal_minor: 25000,
+        total_minor: 25000,
+        currency: "PKR",
+    })
+    .await?;
+
+    app.get("/api/admin/orders")
+        .acting_as(&customer)
+        .await
+        .assert_forbidden();
+    for action in ["confirmation", "shipment", "delivery"] {
+        app.post(&format!("/api/admin/orders/{}/{action}", order.id))
+            .acting_as(&customer)
+            .await
+            .assert_forbidden();
+    }
+    app.get(&format!("/api/orders/{}", order.id))
+        .acting_as(&customer)
+        .await
+        .assert_ok()
+        .assert_json_path("order.status", "pending");
+    Ok(())
+}

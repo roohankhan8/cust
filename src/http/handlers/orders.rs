@@ -117,6 +117,7 @@ pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -
     })
     .await?;
 
+    tracing::info!(order_id = order.id, created, "Checkout completed");
     if created {
         SendOrderConfirmation { order_id: order.id }.dispatch().await?;
     }
@@ -185,6 +186,7 @@ pub async fn confirm(
     .await?;
 
     if confirmed {
+        tracing::info!(order_id, "Order confirmed");
         crate::jobs::GenerateInvoice { order_id }.dispatch().await?;
     }
     if order.status == OrderStatus::Confirmed {
