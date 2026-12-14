@@ -1,5 +1,7 @@
 ## Storefront operations
 
+See the [staging release guide](deploy/README.md) for image verification, database backups, HTTPS, smoke tests and rollback.
+
 ### Dependency checks
 
 Run `npm audit --audit-level=high` and `cargo audit --deny yanked` from the repository root. Install the Rust checker with `cargo install cargo-audit --locked --version 0.23.0`. CI checks the committed lockfiles on pushes and pull requests.

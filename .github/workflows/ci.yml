@@ -67,7 +67,7 @@ jobs:
               run: cargo clippy --all-targets -- -D warnings
 
             - name: Test
-              run: cargo test
+              run: cargo test --locked
 
     frontend:
         name: Frontend
@@ -97,3 +97,56 @@ jobs:
 
             - name: Build assets
               run: npm run build
+
+    release:
+        name: Linux image and smoke tests
+        needs: [rust, frontend, rust-advisories]
+        runs-on: ubuntu-latest
+        timeout-minutes: 60
+        env:
+            STORE_IMAGE: cust:${{ github.sha }}
+            STORE_HOST: 127.0.0.1
+            STAGING_DATABASE_URL: postgres://postgres:ci-only@db/storefront
+            COMPOSE_FILE: deploy/compose.yaml:deploy/ci.yaml
+            COMPOSE_PROJECT_NAME: cust-ci
+        steps:
+            - uses: actions/checkout@v7
+            - name: Check deployment and rollback logic
+              run: python3 -B -m unittest discover -s deploy
+            - name: Build the locked release
+              run: docker build --tag "$STORE_IMAGE" .
+            - name: Create an ephemeral application key
+              run: |
+                  key="base64:$(openssl rand -base64 32)"
+                  echo "::add-mask::$key"
+                  echo "STAGING_APP_KEY=$key" >> "$GITHUB_ENV"
+            - name: Migrate isolated PostgreSQL and check the release
+              run: |
+                  docker compose up -d --wait db
+                  docker compose run --rm --no-deps web migrate --force
+                  docker compose up -d --wait --wait-timeout 120 web worker scheduler
+                  python3 deploy/release.py smoke http://127.0.0.1:18080
+                  docker compose exec -T web cust store:queue-depth
+            - name: Package the tested image
+              if: github.event_name == 'push'
+              run: |
+                  docker save "$STORE_IMAGE" | gzip > cust.tar.gz
+                  sha256sum cust.tar.gz > cust.tar.gz.sha256
+            - uses: actions/upload-artifact@v4
+              if: github.event_name == 'push'
+              with:
+                  name: cust-${{ github.sha }}
+                  path: |
+                      cust.tar.gz
+                      cust.tar.gz.sha256
+                      deploy/compose.yaml
+                      deploy/Caddyfile
+                      deploy/release.py
+                      deploy/README.md
+                  retention-days: 14
+                  compression-level: 0
+            - name: Remove the disposable CI stack
+              if: always()
+              env:
+                  STAGING_APP_KEY: cleanup-only
+              run: docker compose down -v

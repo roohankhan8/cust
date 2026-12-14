@@ -1,0 +1,85 @@
+name: cust-staging
+
+x-app: &app
+    image: ${STORE_IMAGE:?Set STORE_IMAGE to a tested local release}
+    pull_policy: never
+    restart: unless-stopped
+    stop_grace_period: 90s
+    environment:
+        APP_ENV: production
+        APP_DEBUG: 'false'
+        OTEL_SDK_DISABLED: 'true'
+        APP_URL: https://${STORE_HOST:?Set STORE_HOST}
+        APP_KEY: ${STAGING_APP_KEY:?Set STAGING_APP_KEY}
+        DATABASE_URL: ${STAGING_DATABASE_URL:?Set STAGING_DATABASE_URL}
+        DB_CONNECTION: postgres
+        TRUSTED_PROXY_IP: 172.29.241.2
+        SESSION_DRIVER: database
+        SESSION_SECURE_COOKIE: 'true'
+        SESSION_HTTP_ONLY: 'true'
+        QUEUE_CONNECTION: database
+        CACHE_STORE: database
+        WORKFLOW_STORE: database
+        MAIL_MAILER: log
+        LOG_CHANNEL: stderr
+        LOG_FORMAT: json
+        LOG_LEVEL: info,laravel::request=debug,laravel::queue=debug
+        SERVER_SHUTDOWN_TIMEOUT: '20'
+    volumes:
+        - storage:/app/storage
+
+services:
+    web:
+        <<: *app
+        healthcheck:
+            test:
+                [
+                    'CMD',
+                    'curl',
+                    '-fsS',
+                    '--max-time',
+                    '4',
+                    '-H',
+                    'Host: ${STORE_HOST}',
+                    'http://127.0.0.1:8000/api/ready',
+                ]
+            interval: 10s
+            timeout: 5s
+            retries: 6
+            start_period: 10s
+    worker:
+        <<: *app
+        command: ['queue:work']
+    scheduler:
+        <<: *app
+        command: ['schedule:work']
+    proxy:
+        image: caddy:2-alpine
+        restart: unless-stopped
+        environment:
+            STORE_HOST: ${STORE_HOST}
+        ports:
+            - '80:80'
+            - '443:443'
+        networks:
+            default:
+                ipv4_address: 172.29.241.2
+        volumes:
+            - ./Caddyfile:/etc/caddy/Caddyfile:ro
+            - certificates:/data
+            - proxy_config:/config
+        depends_on:
+            web:
+                condition: service_healthy
+
+networks:
+    default:
+        ipam:
+            config:
+                - subnet: 172.29.241.0/24
+                  ip_range: 172.29.241.128/25
+
+volumes:
+    storage:
+    certificates:
+    proxy_config:
