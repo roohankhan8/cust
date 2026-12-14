@@ -57,6 +57,7 @@ async fn checkout_uses_current_prices_and_replays_the_same_order(app: Applicatio
         .header("idempotency-key", "checkout-attempt-1")
         .await
         .assert_created()
+        .assert_json_missing_path("idempotency_key")
         .assert_json_path("subtotal_minor", 250000)
         .assert_json_path("total_minor", 250000)
         .assert_json_path("currency", "PKR")

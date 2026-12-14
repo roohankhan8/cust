@@ -1,5 +1,5 @@
 import { Link, router } from '@inertiajs/react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { Alert, Button, PageIntro, StoreShell } from '../components/StoreShell';
 import { api, formatPrice, loadCart } from '../lib/store-api';
@@ -11,6 +11,7 @@ export default function Checkout() {
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(true);
     const [processing, setProcessing] = useState(false);
+    const checkoutKey = useRef<string | null>(null);
     const subtotal = useMemo(
         () =>
             lines.reduce(
@@ -32,9 +33,10 @@ export default function Checkout() {
         setProcessing(true);
         setError('');
         try {
+            checkoutKey.current ??= crypto.randomUUID();
             const order = await api<{ id: number }>('/api/checkout', {
                 method: 'POST',
-                headers: { 'Idempotency-Key': crypto.randomUUID() },
+                headers: { 'Idempotency-Key': checkoutKey.current },
             });
             router.visit(`/orders/${order.id}`);
         } catch (cause) {

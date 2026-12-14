@@ -1,6 +1,8 @@
 import { createInterface } from 'node:readline';
 
 const totals = {
+    cacheHits: 0,
+    cacheMisses: 0,
     queries: 0,
     slowQueries: 0,
     fulfilmentsCompleted: 0,
@@ -23,6 +25,8 @@ let maxMs = 0;
 let queryMs = 0;
 let maxQueryMs = 0;
 let fulfilmentMs = 0;
+let queueDepth = null;
+let latestSample = -Infinity;
 const validDuration = (ms) => Number.isFinite(ms) && ms >= 0;
 for await (const line of createInterface({ input: process.stdin })) {
     if (!line.trim()) continue;
@@ -35,7 +39,23 @@ for await (const line of createInterface({ input: process.stdin })) {
     }
     const { target, message } = entry ?? {};
     const fields = entry?.fields ?? {};
-    if (target === 'laravel::request') {
+    if (target === 'laravel::cache') {
+        if (message === 'Cache hit') totals.cacheHits++;
+        if (message === 'Cache missed') totals.cacheMisses++;
+    } else if (target === 'app::queue_depth' && message === 'Queue sampled') {
+        const { pending, delayed, reserved, approximate } = fields;
+        const timestamp = Date.parse(entry.time);
+        if (
+            !Number.isFinite(timestamp) ||
+            ![pending, delayed, reserved].every((value) => Number.isSafeInteger(value) && value >= 0) ||
+            typeof approximate !== 'boolean'
+        ) {
+            totals.invalidLines++;
+        } else if (timestamp >= latestSample) {
+            latestSample = timestamp;
+            queueDepth = { time: new Date(timestamp).toISOString(), pending, delayed, reserved, approximate };
+        }
+    } else if (target === 'laravel::request') {
         const { status, duration_ms: ms } = fields;
         if (!Number.isInteger(status) || status < 100 || status > 599 || !validDuration(ms)) {
             totals.invalidLines++;
@@ -80,10 +100,13 @@ for await (const line of createInterface({ input: process.stdin })) {
     }
 }
 const { requests, serverErrors } = totals;
+const cacheReads = totals.cacheHits + totals.cacheMisses;
 console.log(
     JSON.stringify(
         {
             ...totals,
+            queueDepth,
+            cacheHitRate: cacheReads ? totals.cacheHits / cacheReads : null,
             meanQueryMs: totals.queries ? queryMs / totals.queries : null,
             maxQueryMs: totals.queries ? maxQueryMs : null,
             meanFulfilmentMs: totals.timedCompletions ? fulfilmentMs / totals.timedCompletions : null,

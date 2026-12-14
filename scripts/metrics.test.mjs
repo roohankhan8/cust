@@ -86,3 +86,36 @@ test('counts terminal fulfilment outcomes even when run history is missing', () 
     assert.equal(result.maxQueryMs, null);
     assert.equal(report([]).meanFulfilmentMs, null);
 });
+
+test('counts cache reads without exposing cache keys or counting writes', () => {
+    const rows = ['Cache hit', 'Cache missed', 'Cache hit', 'Cache written'].map((message) => ({
+        target: 'laravel::cache',
+        message,
+        fields: { key: 'private-key' },
+    }));
+    const result = report(rows);
+    assert.equal(result.cacheHits, 2);
+    assert.equal(result.cacheMisses, 1);
+    assert.equal(result.cacheHitRate, 2 / 3);
+    assert.equal(JSON.stringify(result).includes('private-key'), false);
+    assert.equal(report([]).cacheHitRate, null);
+});
+
+test('keeps the newest valid queue snapshot across unordered input', () => {
+    const sample = (time, pending) => ({
+        time,
+        target: 'app::queue_depth',
+        message: 'Queue sampled',
+        fields: { pending, delayed: 2, reserved: 1, approximate: false },
+    });
+    const latest = '2026-12-14T08:30:00.000Z';
+    const result = report([
+        sample(latest, 0),
+        sample('2026-12-14T08:25:00Z', 3),
+        sample('2026-12-14T08:35:00Z', -1),
+        sample('bad', 4),
+    ]);
+    assert.deepEqual(result.queueDepth, { time: latest, pending: 0, delayed: 2, reserved: 1, approximate: false });
+    assert.equal(result.invalidLines, 2);
+    assert.equal(report([]).queueDepth, null);
+});

@@ -18,6 +18,7 @@ pub struct Order {
     pub id: i64,
     pub user_id: i64,
     pub order_number: String,
+    #[serde(skip_serializing)]
     pub idempotency_key: String,
     pub status: OrderStatus,
     pub subtotal_minor: i64,

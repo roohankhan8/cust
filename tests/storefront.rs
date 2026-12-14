@@ -57,6 +57,7 @@ async fn customers_can_browse_products_and_only_see_their_own_orders(app: Applic
         .acting_as(&customer)
         .await
         .assert_ok()
+        .assert_json_missing_path("order.idempotency_key")
         .assert_json_path("order.order_number", "01STOREFRONT");
     app.get(&format!("/api/orders/{}", private_order.id))
         .acting_as(&customer)

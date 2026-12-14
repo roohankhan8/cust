@@ -1,5 +1,13 @@
 ## Storefront operations
 
+### Dependency checks
+
+Run `npm audit --audit-level=high` and `cargo audit --deny yanked` from the repository root. Install the Rust checker with `cargo install cargo-audit --locked --version 0.23.0`. CI checks the committed lockfiles on pushes and pull requests.
+
+### Checkout retries
+
+The checkout page reuses its idempotency key if a submission fails and the customer tries again on the same page. The server scopes the key to the signed-in customer and omits it from order responses. Reloading the page starts a new attempt. Check order history after a lost response before placing a fresh order.
+
 ### Order cancellation and history
 
 Run `cargo run -- migrate` before starting the updated web and queue processes. The new `order_status_changes` table records subsequent transitions only. Each row includes the previous and new state, reason, timestamp, and acting user ID. A null user ID indicates an automated workflow step.
@@ -21,11 +29,17 @@ LOG_LEVEL=info,laravel::request=debug,laravel::queue=debug
 From the project root, pipe newline-delimited JSON from a single observation window into the report. Include each event once across server and worker logs. Keep raw logs private.
 
 ```powershell
-Get-Content .\web.jsonl, .\worker.jsonl | node scripts/metrics.mjs
+Get-Content .\web.jsonl, .\worker.jsonl, .\scheduler.jsonl | node scripts/metrics.mjs
 node --test scripts/metrics.test.mjs
 ```
 
-The report gives mean and maximum request duration in milliseconds. The server error rate is the fraction of completed requests with a 5xx response. Client errors include 499 disconnects. Missing request samples produce null timings and rates. Check invalidLines for malformed JSON or invalid request measurements.
+Use only the log files you collected. The report gives mean and maximum request duration in milliseconds. The server error rate is the fraction of completed requests with a 5xx response. Client errors include 499 disconnects. Missing request samples produce null timings and rates. Check `invalidLines` for malformed JSON or invalid measurements.
+
+With the scheduler running, `store:queue-depth` samples the configured default queue every five minutes. Run `cargo run -- store:queue-depth` for an immediate sample. Capture the command's JSON logs alongside the worker logs. The report keeps the most recent valid sample by timestamp, so check its age. A null sample means that no usable measurement was supplied. The counts distinguish ready, delayed, and reserved work.
+
+For a local cache test with synthetic data, append `,laravel::cache=debug` to the log filter. Laravel includes cache keys in the raw log, which can expose account identifiers. Use a private log stream and turn off debug logging after the test. The report discards keys and calculates hits divided by total reads. With no reads the ratio is null.
+
+On Windows, find the web or worker PID with `Get-Process cust` and run `.\scripts\process-usage.ps1 -ProcessId 1234 -Seconds 5` with that PID. The JSON sample reports average CPU usage in cores (1.0 means one fully occupied logical processor) and working set bytes at the end of the interval. Sample each process separately.
 
 Job counts represent attempts. Retrying jobs are separate from terminal failures. Checkout and confirmation events record committed state before downstream work is dispatched. A replay counts separately from a new order. These totals reflect the supplied logs and cannot verify delivery or replace database reconciliation.
 
