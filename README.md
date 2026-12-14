@@ -21,6 +21,10 @@ The report gives mean and maximum request duration in milliseconds. The server e
 
 Job counts represent attempts. Retrying jobs are separate from terminal failures. Checkout and confirmation events record committed state before downstream work is dispatched. A replay counts separately from a new order. These totals reflect the supplied logs and cannot verify delivery or replace database reconciliation.
 
+For a short database performance sample, append `,app::queries=debug` to the log filter and restart the processes being measured. This produces one timing event per successful query, including transaction commands, without SQL or bindings. Disable it after sampling to limit log volume. The report counts queries taking at least 500 ms as slow and returns null for mean and maximum latency when no timings were collected.
+
+Fulfilment counts come from terminal events for `orders.fulfil`. The mean covers completed runs with recorded start and finish times, including time waiting for shipment and delivery. Compare `timedCompletions` with `fulfilmentsCompleted` to spot missing timings. Failed and cancelled runs are counted separately. A run can start before the reporting window.
+
 <p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
 
 ## About Laravel

@@ -1,5 +1,5 @@
 use laravel::foundation::ApplicationBuilder;
-use laravel::{Application, inertia, model};
+use laravel::{Application, db, inertia, model};
 
 use crate::http::middleware::{HandleInertiaRequests, example_middleware};
 use crate::models::User;
@@ -7,6 +7,13 @@ use crate::routes;
 
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
+        .booted(async |_| {
+            if tracing::enabled!(target: "app::queries", tracing::Level::DEBUG) {
+                db::listen(|query| {
+                    tracing::debug!(target: "app::queries", duration_ms = query.elapsed.as_secs_f64() * 1000.0, "Query executed");
+                });
+            }
+        })
         .with_migrations(laravel::db::migrations!("database/migrations"))
         .with_schema(laravel::db::schema!("database/schema"))
         .with_auth(|auth, _| {

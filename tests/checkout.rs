@@ -253,3 +253,36 @@ async fn concurrent_checkouts_cannot_sell_the_last_unit_twice(app: Application) 
     );
     Ok(())
 }
+
+#[laravel::test]
+async fn checkout_validates_the_idempotency_key_before_looking_up_the_cart(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let customer = create!(User {
+        name: "Customer",
+        email: "checkout-keys@example.com",
+        password: "password",
+    })
+    .await?;
+
+    app.post("/api/checkout")
+        .acting_as(&customer)
+        .await
+        .assert_bad_request();
+    for key in ["   ", &"x".repeat(256)] {
+        app.post("/api/checkout")
+            .acting_as(&customer)
+            .header("idempotency-key", key)
+            .await
+            .assert_bad_request();
+    }
+
+    // A valid key reaches the empty-cart check.
+    app.post("/api/checkout")
+        .acting_as(&customer)
+        .header("idempotency-key", "x".repeat(255))
+        .await
+        .assert_status(409);
+    assert!(Order::all().await?.is_empty());
+    queue.assert_pushed_times::<SendOrderConfirmation>(0);
+    Ok(())
+}

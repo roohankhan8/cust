@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 
 function report(lines) {
-    const input = lines.map(line => typeof line === 'string' ? line : JSON.stringify(line)).join('\n');
+    const input = lines.map((line) => (typeof line === 'string' ? line : JSON.stringify(line))).join('\n');
     return JSON.parse(execFileSync(process.execPath, ['scripts/metrics.mjs'], { input }));
 }
 
 test('counts completed requests and separates client and server errors', () => {
     const rows = [200, 404, 503].map((status, i) => ({
-        target: 'laravel::request', fields: { status, duration_ms: i * 2.5 },
+        target: 'laravel::request',
+        fields: { status, duration_ms: i * 2.5 },
     }));
     const result = report([...rows, { target: 'other', fields: rows[0].fields }]);
     assert.equal(result.requests, 3);
@@ -23,10 +24,12 @@ test('counts completed requests and separates client and server errors', () => {
 test('separates retries from terminal failures and new orders', () => {
     const target = 'app::http::handlers::orders';
     const result = report([
-        ...['failed', 'retrying', 'succeeded'].map(outcome => ({
-            target: 'laravel::queue', message: 'Job processed', fields: { outcome },
+        ...['failed', 'retrying', 'succeeded'].map((outcome) => ({
+            target: 'laravel::queue',
+            message: 'Job processed',
+            fields: { outcome },
         })),
-        ...[true, false].map(created => ({ target, message: 'Checkout completed', fields: { created } })),
+        ...[true, false].map((created) => ({ target, message: 'Checkout completed', fields: { created } })),
         { target, message: 'Order confirmed', fields: { order_id: 42 } },
     ]);
     assert.equal(result.jobs, 3);
@@ -38,9 +41,48 @@ test('separates retries from terminal failures and new orders', () => {
 });
 
 test('invalid data does not produce a misleading zero latency or error rate', () => {
-    const result = report(['broken', { target: 'laravel::request' }, { target: 'laravel::request', fields: { status: 200, duration_ms: -1 } }]);
+    const result = report([
+        'broken',
+        { target: 'laravel::request' },
+        { target: 'laravel::request', fields: { status: 200, duration_ms: -1 } },
+    ]);
     assert.equal(result.invalidLines, 3);
     assert.equal(result.meanMs, null);
     assert.equal(result.maxMs, null);
     assert.equal(result.serverErrorRate, null);
+});
+
+test('measures database time and flags queries taking at least 500 ms', () => {
+    const rows = [0.25, 500, 999.75, -1, 'bad'].map((duration_ms) => ({
+        target: 'app::queries',
+        message: 'Query executed',
+        fields: { duration_ms },
+    }));
+    const result = report(rows);
+    assert.equal(result.queries, 3);
+    assert.equal(result.slowQueries, 2);
+    assert.equal(result.meanQueryMs, 500);
+    assert.equal(result.maxQueryMs, 999.75);
+    assert.equal(result.invalidLines, 2);
+});
+
+test('counts terminal fulfilment outcomes even when run history is missing', () => {
+    const rows = [
+        { outcome: 'completed', duration_ms: 1000 },
+        { outcome: 'completed', duration_ms: 3000 },
+        { outcome: 'failed', duration_ms: 50 },
+        { outcome: 'cancelled' },
+        { outcome: 'completed' },
+        { outcome: 'retrying' },
+    ].map((fields) => ({ target: 'app::fulfilment', message: 'Fulfilment ended', fields }));
+    const result = report(rows);
+    assert.equal(result.fulfilmentsCompleted, 3);
+    assert.equal(result.fulfilmentsFailed, 1);
+    assert.equal(result.fulfilmentsCancelled, 1);
+    assert.equal(result.timedCompletions, 2);
+    assert.equal(result.meanFulfilmentMs, 2000);
+    assert.equal(result.invalidLines, 1);
+    assert.equal(result.meanQueryMs, null);
+    assert.equal(result.maxQueryMs, null);
+    assert.equal(report([]).meanFulfilmentMs, null);
 });
