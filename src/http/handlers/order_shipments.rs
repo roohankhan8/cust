@@ -1,5 +1,4 @@
 use laravel::db;
-use laravel::model::update;
 use laravel::prelude::*;
 use laravel::workflow::{self, Resumed};
 
@@ -20,10 +19,7 @@ pub async fn store(
             .await?;
 
         if order.status == OrderStatus::Processing {
-            update!(order {
-                status: OrderStatus::Shipped
-            })
-            .await?;
+            order = order.transition(OrderStatus::Shipped, Some(user.id)).await?;
             if workflow::resume(shipped(order_id), ()).await? == Resumed::NotFound {
                 return Err(laravel::abort(409));
             }

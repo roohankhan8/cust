@@ -167,18 +167,17 @@ pub async fn confirm(
     user.authorize(crate::models::AdminPolicy::manage_catalog, ()).await?;
 
     let (order, confirmed) = db::transaction(async |_| {
-        let mut order = Order::query()
+        let order = Order::query()
             .filter(Order::id.eq(order_id))
             .lock_for_update()
             .first_or_fail()
             .await?;
 
         if order.status == OrderStatus::Pending {
-            update!(order {
-                status: OrderStatus::Confirmed
-            })
-            .await?;
+            let order = order.transition(OrderStatus::Confirmed, Some(user.id)).await?;
             Ok((order, true))
+        } else if order.status == OrderStatus::Cancelled {
+            Err(laravel::abort(409))
         } else {
             Ok((order, false))
         }
@@ -198,5 +197,48 @@ pub async fn confirm(
             .await?;
     }
 
+    Ok(Json(order))
+}
+
+pub async fn cancel(
+    Authenticated(user): Authenticated<User>,
+    Params(order_id): Params<i64>,
+) -> laravel::Result<Json<Order>> {
+    let order = db::transaction(async |_| {
+        let order = Order::query()
+            .filter(Order::id.eq(order_id))
+            .filter(Order::user_id.eq(user.id))
+            .lock_for_update()
+            .first()
+            .await?
+            .or_abort(404)?;
+        if order.status == OrderStatus::Cancelled {
+            return Ok(order);
+        }
+        let order = order.transition(OrderStatus::Cancelled, Some(user.id)).await?;
+        let items = OrderItem::query()
+            .filter(OrderItem::order_id.eq(order.id))
+            .order_by(OrderItem::product_id)
+            .get()
+            .await?;
+        for item in items {
+            let mut inventory = Inventory::query()
+                .filter(Inventory::product_id.eq(item.product_id))
+                .lock_for_update()
+                .first()
+                .await?
+                .or_abort(409)?;
+            let quantity = inventory
+                .quantity_available
+                .checked_add(item.quantity)
+                .ok_or_else(|| laravel::abort(409))?;
+            update!(inventory {
+                quantity_available: quantity
+            })
+            .await?;
+        }
+        Ok(order)
+    })
+    .await?;
     Ok(Json(order))
 }

@@ -1,4 +1,4 @@
-use laravel::model::model;
+use laravel::model::{create, model, update};
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
@@ -25,6 +25,44 @@ pub struct Order {
     pub currency: String,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+}
+
+#[model]
+pub struct OrderStatusChange {
+    pub id: i64,
+    pub order_id: i64,
+    pub user_id: Option<i64>,
+    pub from_status: OrderStatus,
+    pub to_status: OrderStatus,
+    pub reason: String,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+impl Order {
+    /// Call with the order locked in the same transaction as the associated stock or workflow changes.
+    pub(crate) async fn transition(self, next: OrderStatus, actor: Option<i64>) -> laravel::Result<Self> {
+        use OrderStatus::*;
+        let reason = match (self.status, next) {
+            (Pending, Confirmed) => "Administrator confirmed order",
+            (Pending, Cancelled) => "Customer cancelled order",
+            (Confirmed, Processing) => "Fulfilment started",
+            (Processing, Shipped) => "Shipment recorded",
+            (Shipped, Delivered) => "Delivery recorded",
+            _ => return Err(laravel::abort(409)),
+        };
+        let mut order = self;
+        create!(OrderStatusChange {
+            order_id: order.id,
+            user_id: actor,
+            from_status: order.status,
+            to_status: next,
+            reason: reason,
+        })
+        .await?;
+        update!(order { status: next }).await?;
+        Ok(order)
+    }
 }
 
 #[model]

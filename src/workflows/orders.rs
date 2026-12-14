@@ -1,5 +1,5 @@
+use laravel::db;
 use laravel::mail::{self, Message};
-use laravel::model::update;
 use laravel::queue::Queueable;
 use laravel::workflow::{Run, Token, workflow};
 
@@ -14,32 +14,14 @@ pub struct FulfilOrder {
 impl FulfilOrder {
     pub async fn handle(self, run: &Run) -> laravel::Result<()> {
         run.step("request fulfilment", async {
-            let mut order = Order::find_or_fail(self.order_id).await?;
-            if order.status == OrderStatus::Confirmed {
-                update!(order {
-                    status: OrderStatus::Processing
-                })
-                .await?;
-            } else if order.status != OrderStatus::Processing {
-                return Err(laravel::abort(409));
-            }
-            Ok(())
+            advance(self.order_id, OrderStatus::Processing).await
         })
         .await?;
 
         run.wait_for(shipped(self.order_id)).await?;
 
         run.step("record shipment", async {
-            let mut order = Order::find_or_fail(self.order_id).await?;
-            if order.status == OrderStatus::Processing {
-                update!(order {
-                    status: OrderStatus::Shipped
-                })
-                .await?;
-            } else if order.status != OrderStatus::Shipped {
-                return Err(laravel::abort(409));
-            }
-            Ok(())
+            advance(self.order_id, OrderStatus::Shipped).await
         })
         .await?;
 
@@ -60,16 +42,7 @@ impl FulfilOrder {
         run.wait_for(delivered(self.order_id)).await?;
 
         run.step("mark order delivered", async {
-            let mut order = Order::find_or_fail(self.order_id).await?;
-            if order.status == OrderStatus::Shipped {
-                update!(order {
-                    status: OrderStatus::Delivered
-                })
-                .await?;
-            } else if order.status != OrderStatus::Delivered {
-                return Err(laravel::abort(409));
-            }
-            Ok(())
+            advance(self.order_id, OrderStatus::Delivered).await
         })
         .await?;
 
@@ -83,4 +56,19 @@ pub fn shipped(order_id: i64) -> Token<()> {
 
 pub fn delivered(order_id: i64) -> Token<()> {
     Token::new(format!("orders.{order_id}.delivered"))
+}
+
+async fn advance(order_id: i64, next: OrderStatus) -> laravel::Result<()> {
+    db::transaction(async |_| {
+        let order = Order::query()
+            .filter(Order::id.eq(order_id))
+            .lock_for_update()
+            .first_or_fail()
+            .await?;
+        if order.status != next {
+            order.transition(next, None).await?;
+        }
+        Ok(())
+    })
+    .await
 }

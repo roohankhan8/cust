@@ -1,5 +1,13 @@
 ## Storefront operations
 
+### Order cancellation and history
+
+Run `cargo run -- migrate` before starting the updated web and queue processes. The new `order_status_changes` table records subsequent transitions only. Each row includes the previous and new state, reason, timestamp, and acting user ID. A null user ID indicates an automated workflow step.
+
+Customers can cancel their own pending orders from the order details page or with `POST /api/orders/{order_id}/cancel`. The server locks the order and restores all quantities in one transaction. Repeating a successful cancellation returns the cancelled order without restoring stock again. Another customer's order returns 404. An order that has reached confirmation returns 409.
+
+### Monitoring
+
 The health endpoint is `GET /up`. Use the response header `X-Request-Id` to find the matching JSON log entries under `request.id`.
 
 To collect request and job summaries, set these environment variables for both the web server and queue workers, then restart them. An existing `RUST_LOG` overrides `LOG_LEVEL`.

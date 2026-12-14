@@ -35,6 +35,7 @@ pub fn routes(route: &mut Router) {
             route.post("/checkout", orders::store);
             route.get("/orders", orders::index);
             route.get("/orders/{order_id}", orders::show);
+            route.post("/orders/{order_id}/cancel", orders::cancel);
         });
 
         route.prefix("/admin").middleware(Authenticate).group(|route| {

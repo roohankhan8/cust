@@ -3,7 +3,9 @@ use laravel::queue;
 use laravel::testing::prelude::*;
 
 use app::jobs::{GenerateInvoice, SendOrderConfirmation};
-use app::models::{Cart, CartItem, Category, Inventory, Order, OrderItem, Product, User, UserRole};
+use app::models::{
+    Cart, CartItem, Category, Inventory, Order, OrderItem, OrderStatus, OrderStatusChange, Product, User, UserRole,
+};
 
 #[laravel::test]
 async fn checkout_uses_current_prices_and_replays_the_same_order(app: Application) -> laravel::Result<()> {
@@ -111,6 +113,14 @@ async fn checkout_uses_current_prices_and_replays_the_same_order(app: Applicatio
         .await
         .assert_ok();
     queue.assert_pushed_times::<GenerateInvoice>(1);
+    app.post(&format!("/api/orders/{}/cancel", order.id))
+        .acting_as(&customer)
+        .await
+        .assert_status(409);
+    let changes = OrderStatusChange::all().await?;
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].user_id, Some(admin.id));
+    assert_eq!(changes[0].to_status, OrderStatus::Confirmed);
     Ok(())
 }
 
@@ -284,5 +294,90 @@ async fn checkout_validates_the_idempotency_key_before_looking_up_the_cart(app: 
         .assert_status(409);
     assert!(Order::all().await?.is_empty());
     queue.assert_pushed_times::<SendOrderConfirmation>(0);
+    Ok(())
+}
+
+#[laravel::test]
+async fn only_the_owner_can_cancel_and_restore_stock_once(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let owner = create!(User {
+        name: "Owner",
+        email: "owner@example.com",
+        password: "password"
+    })
+    .await?;
+    let mut other = create!(User {
+        name: "Other",
+        email: "other@example.com",
+        password: "password"
+    })
+    .await?;
+    let category = create!(Category {
+        name: "Travel",
+        slug: "travel"
+    })
+    .await?;
+    let product = create!(Product {
+        category_id: category.id,
+        name: "Tripod",
+        slug: "tripod",
+        price_minor: 2000,
+        sku: "TRIPOD",
+    })
+    .await?;
+    let mut stock = create!(Inventory {
+        product_id: product.id,
+        quantity_available: 5
+    })
+    .await?;
+    app.post("/api/cart/items")
+        .acting_as(&owner)
+        .json(json!({ "product_id": product.id, "quantity": 2 }))
+        .await
+        .assert_created();
+    app.post("/api/checkout")
+        .acting_as(&owner)
+        .header("idempotency-key", "cancel-me")
+        .await
+        .assert_created();
+    let order = Order::all().await?.pop().unwrap();
+    let path = format!("/api/orders/{}/cancel", order.id);
+    app.post(&path).acting_as(&other).await.assert_not_found();
+    assert_eq!(Inventory::find_or_fail(stock.id).await?.quantity_available, 3);
+
+    update!(stock {
+        quantity_available: i32::MAX
+    })
+    .await?;
+    app.post(&path).acting_as(&owner).await.assert_status(409);
+    assert_eq!(Order::find_or_fail(order.id).await?.status, OrderStatus::Pending);
+    assert!(OrderStatusChange::all().await?.is_empty());
+    update!(stock { quantity_available: 3 }).await?;
+
+    for _ in 0..2 {
+        app.post(&path)
+            .acting_as(&owner)
+            .await
+            .assert_ok()
+            .assert_json_path("status", "cancelled");
+    }
+    assert_eq!(Inventory::find_or_fail(stock.id).await?.quantity_available, 5);
+    update!(other {
+        role: UserRole::Administrator
+    })
+    .await?;
+    for action in ["confirmation", "shipment", "delivery"] {
+        app.post(&format!("/api/admin/orders/{}/{action}", order.id))
+            .acting_as(&other)
+            .await
+            .assert_status(409);
+    }
+    queue.assert_pushed_times::<GenerateInvoice>(0);
+    let changes = OrderStatusChange::all().await?;
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].order_id, order.id);
+    assert_eq!(changes[0].user_id, Some(owner.id));
+    assert_eq!(changes[0].from_status, OrderStatus::Pending);
+    assert_eq!(changes[0].to_status, OrderStatus::Cancelled);
     Ok(())
 }

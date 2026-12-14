@@ -2,7 +2,7 @@ import { Link } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 
 import { Alert, PageIntro, StoreShell } from '../components/StoreShell';
-import { api, formatPrice, type Order, type OrderItem } from '../lib/store-api';
+import { api, formatPrice, json, type Order, type OrderItem } from '../lib/store-api';
 
 interface Details {
     order: Order;
@@ -63,7 +63,10 @@ export default function OrdersPage({ orderId = null }: { orderId?: number | null
                 {loading ? (
                     <p className="text-sm text-[#7c857d]">Loading your orders…</p>
                 ) : orderId !== null ? (
-                    details && <OrderDetail details={details} />
+                    details &&
+                    details.order.id === orderId && (
+                        <OrderDetail key={orderId} details={details} onChange={setDetails} />
+                    )
                 ) : orders.length ? (
                     <div className="space-y-3">
                         {orders.map((order) => (
@@ -115,7 +118,28 @@ export default function OrdersPage({ orderId = null }: { orderId?: number | null
     );
 }
 
-function OrderDetail({ details: { order, items } }: { details: Details }) {
+function OrderDetail({
+    details: { order, items },
+    onChange,
+}: {
+    details: Details;
+    onChange: (details: Details) => void;
+}) {
+    const [confirming, setConfirming] = useState(false);
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState('');
+    async function cancelOrder() {
+        setSaving(true);
+        setError('');
+        try {
+            const updated = await api<Order>(`/api/orders/${order.id}/cancel`, json('POST'));
+            onChange({ order: updated, items });
+        } catch {
+            setError('Cancellation could not be verified. Refresh this page to check the current order status.');
+        } finally {
+            setSaving(false);
+        }
+    }
     const progress: Order['status'][] = ['pending', 'confirmed', 'processing', 'shipped', 'delivered'];
     const active = progress.indexOf(order.status);
     return (
@@ -185,6 +209,45 @@ function OrderDetail({ details: { order, items } }: { details: Details }) {
                     <span>{formatPrice(order.total_minor)}</span>
                 </div>
                 <p className="mt-4 text-xs leading-5 text-[#7d857c]">Currency: {order.currency}</p>
+                {order.status === 'pending' && (
+                    <div className="mt-6 border-t border-[#d7d7ce] pt-4 text-sm">
+                        {confirming ? (
+                            <>
+                                <p>Cancel this entire order? This cannot be undone.</p>
+                                <div className="mt-3 flex flex-wrap gap-4">
+                                    <button
+                                        disabled={saving}
+                                        onClick={() => void cancelOrder()}
+                                        className="font-bold text-red-800 disabled:opacity-50"
+                                    >
+                                        {saving ? 'Cancelling…' : 'Yes, cancel order'}
+                                    </button>
+                                    <button
+                                        disabled={saving}
+                                        onClick={() => setConfirming(false)}
+                                        className="underline"
+                                    >
+                                        Keep order
+                                    </button>
+                                </div>
+                            </>
+                        ) : (
+                            <button className="font-bold text-red-800 underline" onClick={() => setConfirming(true)}>
+                                Cancel order
+                            </button>
+                        )}
+                        {error && (
+                            <p role="alert" className="mt-3 text-red-800">
+                                {error}
+                            </p>
+                        )}
+                    </div>
+                )}
+                {order.status === 'cancelled' && (
+                    <p role="status" className="mt-4 text-sm">
+                        This order was cancelled.
+                    </p>
+                )}
                 <Link href="/orders" className="mt-6 block text-sm font-bold text-[#405c48] underline">
                     All orders
                 </Link>
