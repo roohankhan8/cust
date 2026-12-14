@@ -16,6 +16,8 @@ STAGING_DATABASE_URL=postgres://ROLE:PASSWORD@HOST:5432/storefront
 
 ## Back up and check restoration
 
+CI restores a dump of its disposable PostgreSQL database into a separate database, compares migration counts and queries the order history table. This checks the backup commands and schema. The staging rehearsal below also checks real data and invoice storage.
+
 Before applying migrations, take a database snapshot and back up the storage volume. Rehearse a restore into an empty, isolated database with the same PostgreSQL major version. With credentials supplied through PostgreSQL service definitions, run the following commands.
 
 ```sh

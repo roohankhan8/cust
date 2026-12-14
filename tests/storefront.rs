@@ -52,14 +52,14 @@ async fn customers_can_browse_products_and_only_see_their_own_orders(app: Applic
     .await?;
 
     app.get("/").await.assert_ok();
-    app.get(&format!("/products/{}", product.id)).await.assert_ok();
-    app.get(&format!("/api/orders/{}", order.id))
+    app.get(format!("/products/{}", product.id)).await.assert_ok();
+    app.get(format!("/api/orders/{}", order.id))
         .acting_as(&customer)
         .await
         .assert_ok()
         .assert_json_missing_path("order.idempotency_key")
         .assert_json_path("order.order_number", "01STOREFRONT");
-    app.get(&format!("/api/orders/{}", private_order.id))
+    app.get(format!("/api/orders/{}", private_order.id))
         .acting_as(&customer)
         .await
         .assert_not_found();
@@ -107,12 +107,12 @@ async fn customers_cannot_manage_their_own_orders(app: Application) -> laravel::
         .await
         .assert_forbidden();
     for action in ["confirmation", "shipment", "delivery"] {
-        app.post(&format!("/api/admin/orders/{}/{action}", order.id))
+        app.post(format!("/api/admin/orders/{}/{action}", order.id))
             .acting_as(&customer)
             .await
             .assert_forbidden();
     }
-    app.get(&format!("/api/orders/{}", order.id))
+    app.get(format!("/api/orders/{}", order.id))
         .acting_as(&customer)
         .await
         .assert_ok()

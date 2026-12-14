@@ -64,7 +64,7 @@ jobs:
                   cache-on-failure: true
 
             - name: Lint
-              run: cargo clippy --all-targets -- -D warnings
+              run: cargo clippy --locked --all-targets -- -D warnings
 
             - name: Test
               run: cargo test --locked
@@ -127,6 +127,20 @@ jobs:
                   docker compose up -d --wait --wait-timeout 120 web worker scheduler
                   python3 deploy/release.py smoke http://127.0.0.1:18080
                   docker compose exec -T web cust store:queue-depth
+            - name: Rehearse PostgreSQL restore in a separate CI database
+              run: |
+                  docker compose exec -T db sh -eu <<'SCRIPT'
+                  export PGUSER=postgres
+                  createdb restore_check
+                  pg_dump -Fc -f /tmp/storefront.dump storefront
+                  pg_restore --exit-on-error --no-owner --no-privileges -d restore_check /tmp/storefront.dump
+                  query='SELECT count(*) FROM migrations'
+                  expected=$(psql -XAt -v ON_ERROR_STOP=1 -d storefront -c "$query")
+                  actual=$(psql -XAt -v ON_ERROR_STOP=1 -d restore_check -c "$query")
+                  test "$actual" -gt 0
+                  test "$actual" = "$expected"
+                  psql -X -v ON_ERROR_STOP=1 -d restore_check -c 'SELECT count(*) FROM order_status_changes'
+                  SCRIPT
             - name: Package the tested image
               if: github.event_name == 'push'
               run: |

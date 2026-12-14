@@ -45,7 +45,7 @@ async fn checkout_uses_current_prices_and_replays_the_same_order(app: Applicatio
         .json(json!({ "product_id": product.id, "quantity": 2 }))
         .await
         .assert_created();
-    app.patch(&format!("/api/admin/inventory/{}", product.id))
+    app.patch(format!("/api/admin/inventory/{}", product.id))
         .acting_as(&admin)
         .json(json!({ "quantity_available": 3 }))
         .await
@@ -104,17 +104,17 @@ async fn checkout_uses_current_prices_and_replays_the_same_order(app: Applicatio
     assert!(CartItem::all().await?.len() == 1);
 
     queue.assert_pushed_times::<SendOrderConfirmation>(1);
-    app.post(&format!("/api/admin/orders/{}/confirmation", order.id))
+    app.post(format!("/api/admin/orders/{}/confirmation", order.id))
         .acting_as(&admin)
         .await
         .assert_ok()
         .assert_json_path("status", "confirmed");
-    app.post(&format!("/api/admin/orders/{}/confirmation", order.id))
+    app.post(format!("/api/admin/orders/{}/confirmation", order.id))
         .acting_as(&admin)
         .await
         .assert_ok();
     queue.assert_pushed_times::<GenerateInvoice>(1);
-    app.post(&format!("/api/orders/{}/cancel", order.id))
+    app.post(format!("/api/orders/{}/cancel", order.id))
         .acting_as(&customer)
         .await
         .assert_status(409);
@@ -164,7 +164,7 @@ async fn checkout_rejects_insufficient_stock_without_changing_the_cart_or_invent
         .json(json!({ "product_id": product.id, "quantity": 2 }))
         .await
         .assert_created();
-    app.patch(&format!("/api/admin/inventory/{}", product.id))
+    app.patch(format!("/api/admin/inventory/{}", product.id))
         .acting_as(&admin)
         .json(json!({ "quantity_available": 1 }))
         .await
@@ -236,7 +236,7 @@ async fn concurrent_checkouts_cannot_sell_the_last_unit_twice(app: Application) 
             .await
             .assert_created();
     }
-    app.patch(&format!("/api/admin/inventory/{}", product.id))
+    app.patch(format!("/api/admin/inventory/{}", product.id))
         .acting_as(&admin)
         .json(json!({ "quantity_available": 1 }))
         .await
@@ -368,7 +368,7 @@ async fn only_the_owner_can_cancel_and_restore_stock_once(app: Application) -> l
     })
     .await?;
     for action in ["confirmation", "shipment", "delivery"] {
-        app.post(&format!("/api/admin/orders/{}/{action}", order.id))
+        app.post(format!("/api/admin/orders/{}/{action}", order.id))
             .acting_as(&other)
             .await
             .assert_status(409);

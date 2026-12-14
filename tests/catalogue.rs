@@ -35,7 +35,7 @@ async fn customers_can_list_categories_and_filter_products(app: Application) -> 
     app.get("/api/categories")
         .await
         .assert_json_fragment(json!({ "slug": "cameras" }));
-    app.get(&format!(
+    app.get(format!(
         "/api/products?category_id={}&search=film&min_price_minor=100000",
         category.id
     ))
@@ -76,10 +76,10 @@ async fn customers_can_view_a_product_and_inactive_products_are_hidden(app: Appl
     })
     .await?;
 
-    app.get(&format!("/api/products/{}", active.id))
+    app.get(format!("/api/products/{}", active.id))
         .await
         .assert_json_fragment(json!({ "slug": "tripod-detail" }));
-    app.get(&format!("/api/products/{}", inactive.id))
+    app.get(format!("/api/products/{}", inactive.id))
         .await
         .assert_not_found();
 

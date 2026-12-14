@@ -54,3 +54,26 @@ class ReleaseTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "JavaScript"):
                     release.smoke("http://localhost")
             client.return_value.request.assert_called_with("GET", "/build/assets/app-Ab1.js")
+
+    @patch("release.http.client.HTTPConnection")
+    def test_html_fallback_for_second_script_fails_smoke(self, client):
+        response = client.return_value.getresponse.return_value
+        response.status = 200
+        response.read.side_effect = [
+            b"ok", b'{"ready":true}', b'{"data":[]}',
+            b'<script src="/build/assets/app.js"></script><script src="/build/assets/page.js"></script>',
+            b"export {}", b"<!doctype html>",
+        ]
+        with self.assertRaisesRegex(RuntimeError, "page.js"):
+            release.smoke("http://localhost")
+
+    @patch("release.http.client.HTTPConnection")
+    def test_preload_alone_does_not_count_as_an_entry_script(self, client):
+        response = client.return_value.getresponse.return_value
+        response.status = 200
+        response.read.side_effect = [
+            b"ok", b'{"ready":true}', b'{"data":[]}',
+            b'<link rel="modulepreload" href="/build/assets/chunk.js">',
+        ]
+        with self.assertRaisesRegex(RuntimeError, "Missing storefront"):
+            release.smoke("http://localhost")

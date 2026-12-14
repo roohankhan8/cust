@@ -53,7 +53,7 @@ async fn customers_can_add_update_and_remove_cart_items(app: Application) -> lar
 
     update!(product { price_minor: 130000 }).await?;
 
-    app.patch(&format!("/api/cart/items/{}", item.id))
+    app.patch(format!("/api/cart/items/{}", item.id))
         .acting_as(&user)
         .json(json!({ "quantity": 3 }))
         .await
@@ -61,7 +61,7 @@ async fn customers_can_add_update_and_remove_cart_items(app: Application) -> lar
         .assert_json_path("quantity", 3)
         .assert_json_path("unit_price_minor", 130000);
 
-    app.delete(&format!("/api/cart/items/{}", item.id))
+    app.delete(format!("/api/cart/items/{}", item.id))
         .acting_as(&user)
         .await
         .assert_no_content();
@@ -148,7 +148,7 @@ async fn customers_cannot_change_another_users_cart_item(app: Application) -> la
         .await?
         .expect("owner's cart item should exist");
 
-    app.patch(&format!("/api/cart/items/{}", item.id))
+    app.patch(format!("/api/cart/items/{}", item.id))
         .acting_as(&other)
         .json(json!({ "quantity": 10 }))
         .await

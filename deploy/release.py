@@ -32,13 +32,19 @@ def smoke(url):
             connection.close()
 
     get("/up")
-    if json.loads(get("/api/ready")).get("ready") is not True:
+    ready = json.loads(get("/api/ready"))
+    if not isinstance(ready, dict) or ready.get("ready") is not True:
         raise RuntimeError("Database is not ready")
-    if not isinstance(json.loads(get("/api/products")).get("data"), list):
+    products = json.loads(get("/api/products"))
+    if not isinstance(products, dict) or not isinstance(products.get("data"), list):
         raise RuntimeError("Expected a paginated product list")
-    asset = re.search(rb'/build/assets/[a-zA-Z0-9_.-]+\.js', get("/"))
-    if not asset or not get(asset.group().decode()).strip():
+    assets = set(re.findall(rb'<script\b[^>]*\bsrc=["\'](?:https?://[^/"\']+)?(/build/assets/[\w.-]+\.js)["\']', get("/")))
+    if not assets:
         raise RuntimeError("Missing storefront JavaScript")
+    for asset in sorted(assets):
+        script = get(asset.decode()).strip()
+        if not script or script.startswith(b"<"):
+            raise RuntimeError(f"Invalid storefront JavaScript at {asset.decode()}")
     print("Storefront, database and asset checks passed")
 
 

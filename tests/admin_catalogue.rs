@@ -30,7 +30,7 @@ async fn administrators_can_manage_categories_and_archive_products(app: Applicat
         .await?
         .expect("category should be created");
 
-    app.patch(&format!("/api/admin/categories/{}", category.id))
+    app.patch(format!("/api/admin/categories/{}", category.id))
         .acting_as(&admin)
         .json(json!({ "name": "Photography" }))
         .await
@@ -54,20 +54,20 @@ async fn administrators_can_manage_categories_and_archive_products(app: Applicat
         .await?
         .expect("product should be created");
 
-    app.patch(&format!("/api/admin/products/{}", product.id))
+    app.patch(format!("/api/admin/products/{}", product.id))
         .acting_as(&admin)
         .json(json!({ "price_minor": 125000 }))
         .await
         .assert_ok()
         .assert_json_path("price_minor", 125000);
 
-    app.delete(&format!("/api/admin/products/{}", product.id))
+    app.delete(format!("/api/admin/products/{}", product.id))
         .acting_as(&admin)
         .await
         .assert_ok()
         .assert_json_path("is_active", false);
 
-    app.get(&format!("/api/products/{}", product.id))
+    app.get(format!("/api/products/{}", product.id))
         .await
         .assert_not_found();
 
